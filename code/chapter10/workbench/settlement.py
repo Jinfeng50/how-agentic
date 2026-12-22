@@ -3,6 +3,7 @@ import base64
 import csv
 from decimal import Decimal
 import io
+import re
 import zipfile
 
 BRIEF = '''根据 input/materials/orders.csv 生成放映室的收入汇总。
@@ -37,16 +38,32 @@ def expected(source):
     return {key:(n,format(amount,'.2f')) for key,(n,amount) in totals.items()}
 
 
+def parse_summary(source):
+    """Validate the required CSV shape and decimal format without rounding."""
+    reader = csv.DictReader(io.StringIO(source.removeprefix('\ufeff')), strict=True)
+    if reader.fieldnames != ['screening', 'paid_orders', 'revenue']:
+        raise ValueError('Invalid settlement CSV header')
+    actual = {}
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError('Invalid settlement CSV row')
+        key = row['screening']
+        revenue = row['revenue']
+        if key in actual or not re.fullmatch(r'-?[0-9]+[.][0-9]{2}', revenue):
+            raise ValueError('Invalid settlement group or amount format')
+        actual[key] = (int(row['paid_orders']), format(Decimal(revenue), '.2f'))
+    return actual
+
+
 def check_archive(task,data):
     source=next(item for item in task['attachments'] if item['name']=='orders.csv')
     wanted=expected(base64.b64decode(source['data']).decode('utf-8-sig'))
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            rows=list(csv.DictReader(io.StringIO(archive.read('summary.csv').decode('utf-8-sig'))))
-            actual={row['screening']:(int(row['paid_orders']),format(Decimal(row['revenue']),'.2f')) for row in rows}
+            actual=parse_summary(archive.read('summary.csv').decode('utf-8-sig'))
             files_present=all(archive.read(name).strip() for name in ['report.md','summarize.py'])
-        passed=actual==wanted and len(rows)==len(actual) and bool(files_present)
+        passed=actual==wanted and bool(files_present)
         return {'passed':passed,'scope':'CSV 分组、订单数、金额及交付文件检查',
                 'expected':wanted,'actual':actual,'files_present':bool(files_present)}
-    except (KeyError,ValueError,ArithmeticError,UnicodeError,zipfile.BadZipFile) as error:
+    except (KeyError,ValueError,ArithmeticError,UnicodeError,csv.Error,zipfile.BadZipFile) as error:
         return {'passed':False,'scope':'CSV 交付检查','error':type(error).__name__}

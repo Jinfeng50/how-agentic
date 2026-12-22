@@ -67,7 +67,7 @@ def prepare(runtime, task):
 
 def check_delivery(runtime, task):
     if task.get('kind') == 'settlement':
-        from settlement import check_archive
+        from settlement import check_archive, parse_summary
         data,_=runtime.export(task['id'])
         check=check_archive(task,data)
         # Execute the submitted reusable script with the original host-held material.
@@ -77,15 +77,20 @@ def check_delivery(runtime, task):
             import base64
             source=base64.b64decode(original['data']).decode('utf-8-sig')
             runtime.file(task['id'],'write','input/recheck-orders.csv',source)
-            result=runtime.shell(task['id'],'python3 output/summarize.py input/recheck-orders.csv output/recheck.csv')
+            # A new path prevents a previous successful check from standing in
+            # for this execution (e.g. when a revised script exits without writing).
+            from uuid import uuid4
+            path=f'output/recheck-{uuid4().hex}.csv'
             try:
-                rerun=runtime.file(task['id'],'read','output/recheck.csv')['content']
-                import csv,io
-                from decimal import Decimal
-                rows=list(csv.DictReader(io.StringIO(rerun)))
-                actual={r['screening']:(int(r['paid_orders']),format(Decimal(r['revenue']),'.2f')) for r in rows}
-                check['script_reproduces']=result['exit_code']==0 and actual==check['expected'] and len(rows)==len(actual)
+                result=runtime.shell(task['id'],f'python3 output/summarize.py input/recheck-orders.csv {path}')
+                rerun=runtime.file(task['id'],'read',path)['content']
+                actual=parse_summary(rerun)
+                check['script_reproduces']=result['exit_code']==0 and actual==check['expected']
             except Exception:check['script_reproduces']=False
+            finally:
+                # Remove only the host-selected temporary result, not user outputs.
+                try:runtime.shell(task['id'],f'rm -f {path}')
+                except Exception:pass
             check['passed']=check['passed'] and check['script_reproduces']
         return check
     if task.get('kind') == 'general':
