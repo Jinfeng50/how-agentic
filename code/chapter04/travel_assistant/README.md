@@ -41,6 +41,10 @@ uv run --locked python run.py --knowledge --memory
 - `/memory`：查看当前生效的偏好记录。
 - `/quit`：退出程序。
 
+如果另一会话在生成候选或等待确认时修改了同一项偏好，终端可能提示“偏好版本已变化”。助手会跳过这一项，继续确认其他候选。确认结束后，可用 `/memory` 查看当前生效的记录，再提出需要保存的要求。
+
+在本目录运行 `uv run --locked python -m unittest -v test_memory_review` 可验证冲突处理。测试使用临时数据库，不调用模型。
+
 重新启动程序后，同一用户与行程范围可继续读取此前确认过的偏好。带可视化对照的完整流程见[实验 4-3](../4-3_conversation_memory/README.md)。
 
 此外，程序区分临时调整与持久记忆：`/walk 2` 仅修改当前会话的任务状态，`--remember "/walk 2"` 为不调用模型的显式保存入口，`--forget walk_km_per_day` 用于撤回步行上限。偏好默认存储在 `workspace/preferences.sqlite`，适用范围由 `config.toml` 的 `scope` 字段指定，也可以通过 `--memory-path` 指定自定义数据库路径，通过 `--memory-at` 按有效时间查询历史记录。
