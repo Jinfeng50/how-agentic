@@ -55,6 +55,10 @@ def current(path, user_id, task_id, include_retracted=False, at=None):
     return {key: item for key, item in selected.items() if include_retracted or item["value"] is not None}
 
 
+class RevisionConflict(ValueError):
+    """确认前，同一字段已有其他写入。"""
+
+
 def confirm(path, user_id, task_id, field, value, source, expected_revision,
             valid_from=None, valid_until=None):
     # 只有明确的用户入口调用；模型工具没有写权限。None 表示撤回。
@@ -71,7 +75,7 @@ def confirm(path, user_id, task_id, field, value, source, expected_revision,
         revision = db.execute("""SELECT COALESCE(MAX(revision), 0) FROM preferences
             WHERE user_id=? AND task_id=? AND field=?""", (user_id, task_id, field)).fetchone()[0]
         if revision != expected_revision:
-            raise ValueError("偏好版本已变化，请回读后再确认")
+            raise RevisionConflict("偏好版本已变化，请回读后再确认")
         db.execute("INSERT INTO preferences VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (user_id, task_id, field, revision + 1, serialized, source,
                     recorded_at, valid_from, valid_until))

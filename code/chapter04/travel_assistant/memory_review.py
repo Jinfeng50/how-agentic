@@ -1,7 +1,7 @@
 """模型从本轮原话提出候选；用户确认后，宿主才写入同一个 SQLite。"""
 import math
 
-from memory import confirm, current, latest_revision
+from memory import RevisionConflict, confirm, current, latest_revision
 from registry import object_schema, TEXT
 
 LABELS = {"walk_km_per_day": "每日步行上限（公里）",
@@ -24,12 +24,14 @@ class MemoryReview:
                     raise ValueError("兴趣需要一至六个简短词组")
             elif type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError("上限应为大于零的有限数值")
+        # 先固定写入版本，避免在读取旧值后误用并发写入的新版本号。
+        expected = latest_revision(self.path, **self.scope, field=field)
         before = current(self.path, **self.scope, include_retracted=True).get(field)
         if before and before["value"] == value:
             return {"ok": True, "status": "already_saved", "field": field}
         self.pending[field] = {"field": field, "value": value, "quote": quote,
                                "previous": before["value"] if before else None,
-                               "expected_revision": latest_revision(self.path, **self.scope, field=field)}
+                               "expected_revision": expected}
         return {"ok": True, "status": "awaiting_user_confirmation", "candidate": self.pending[field],
                 "hint": "仅为候选，尚未保存。宿主会展示候选并请求用户确认，不能宣称已记住。"}
 
@@ -57,7 +59,12 @@ class MemoryReview:
             except (EOFError, KeyboardInterrupt):
                 yes = False
             if yes:
-                accepted.append(self.accept(field))
+                try:
+                    accepted.append(self.accept(field))
+                except RevisionConflict as exc:
+                    del self.pending[field]
+                    print("未保存。", exc)
+                    continue
                 print("已保存。" if item["value"] is not None else "已撤回。")
             else:
                 print("未保存。")
