@@ -25,6 +25,7 @@
 
 <div align="center">
   <p>📖 <strong>阅读方式：</strong><a href="https://datawhalechina.github.io/how-agentic/zh/">在线阅读</a> · <a href="tools/README.md">本地阅读</a> &nbsp;｜&nbsp; 💬 <strong>学习交流群：</strong><a href="https://github.com/datawhalechina/how-agentic/issues/1">点击查看群二维码</a></p>
+  <p>⭐ 如果这个项目对你有所帮助，欢迎点亮 Star，支持我们持续更新！</p>
 </div>
 
 ## 📖 内容导航

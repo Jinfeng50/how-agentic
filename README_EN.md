@@ -25,6 +25,7 @@ At the same time, learning with AI tools is now the fastest and most effective w
 
 <div align="center">
   <p>📖 <strong>Reading:</strong> <a href="https://datawhalechina.github.io/how-agentic/en/">Read Online (EN)</a> · <a href="https://datawhalechina.github.io/how-agentic/zh/">中文在线阅读</a> · <a href="tools/README.md">Local Reader</a> &nbsp;｜&nbsp; 💬 <strong>Community:</strong> <a href="https://github.com/datawhalechina/how-agentic/issues/1">WeChat Study Group QR</a></p>
+  <p>⭐ If you’ve found this project helpful, consider giving it a star to support future updates!</p>
 </div>
 
 ## 📖 Contents
