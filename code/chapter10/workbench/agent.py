@@ -1,4 +1,5 @@
 """Small real tool-calling harness. Infrastructure is in runtime/store/controller."""
+from runtime import OutcomeUnknown
 import json
 import ssl
 import urllib.error
@@ -108,6 +109,10 @@ class Harness:
                     try:
                         if invalid_args:raise ValueError('工具参数必须是 JSON 对象，请修正参数后重试')
                         result=self.execute_tool(ident,name,args)
+                    except OutcomeUnknown:
+                        # Keep the entry started and stop this batch until review.
+                        self.store.interrupt_operation(op_id)
+                        raise
                     except Exception as error:result={'error':str(error)[:1200]}
                     self.store.finish_operation(op_id,result)
                     self.store.event(ident,'tool_returned',{'name':name,'result':result if name!='read_file' else '内容已交给模型'})

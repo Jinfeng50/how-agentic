@@ -12,11 +12,16 @@ def resolve(name):
     if not p.is_relative_to(root): raise ValueError('Path is outside this task workspace')
     return p
 
+# One process per request. A later display error cannot undo a write.
+write_started=False
+
 def main(arg):
+    global write_started
     op=arg['op']; path=resolve(arg.get('path','.'))
     if op=='write':
         data=arg['content'].encode('utf8')
         if len(data)>1_000_000: raise ValueError('File too large')
+        write_started=True
         path.parent.mkdir(parents=True,exist_ok=True)
         path.write_bytes(data)
         return {'path':str(path.relative_to(root)), 'bytes':len(data), 'sha256':hashlib.sha256(data).hexdigest()}
@@ -45,5 +50,5 @@ try:
         record({'write':'写入文件','read':'读取文件','list':'查看目录'}.get(arg['op'],arg['op'])+' '+arg.get('path','.'),preview)
     print(json.dumps({'ok':True,'result':result},ensure_ascii=False))
 except Exception as exc:
-    print(json.dumps({'ok':False,'error':str(exc)},ensure_ascii=False))
+    print(json.dumps({'ok':False,'error':str(exc),'write_started':write_started},ensure_ascii=False))
     sys.exit(1)

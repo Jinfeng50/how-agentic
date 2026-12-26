@@ -105,8 +105,9 @@ class Controller:
         except Exception as error:
             with self.lock:
                 status=self.store.get(ident)['status']
-                if status=='running':
-                    uncertain=bool(self.store.pending(ident))
+                uncertain=bool(self.store.pending(ident))
+                # A pause may arrive while the tool is waiting for its receipt.
+                if status=='running' or (status=='pausing' and uncertain):
                     self.store.update(ident,status='needs_review' if uncertain else 'failed',stage='操作结果未确认，请先核对' if uncertain else '执行已停止，可检查后继续',error=str(error)[:1600])
                     self.store.event(ident,'failed',str(error)[:1600])
                     if isinstance(error,BudgetExceeded):self.store.event(ident,'budget_stopped',str(error))
@@ -170,6 +171,7 @@ class Controller:
                 self.store.begin_span(ident,'queue')
             elif action=='review':
                 if status!='needs_review':raise ValueError('当前任务无需此操作')
+                if ident in self.active:raise ValueError('上一次执行尚在退出，请稍候')
                 if ident in self.inspections:self.close_desktop(ident)
                 else:self.runtime.stop(ident)
                 for op in self.store.pending(ident):

@@ -167,6 +167,10 @@ class Store:
         budget=normalize_budget(task['budget'])
         return {**budget,'reserved_calls':max(used,task['calls']),
                 'remaining_calls':max(0,budget['max_calls']-max(used,task['calls']))}
+    def interrupt_operation(self,op_id):
+        # Review may supply a message later, but cannot recover the duration.
+        with self.connect() as db:
+            db.execute("UPDATE operations SET interrupted=1 WHERE id=? AND status='started'",(op_id,))
     def finish_operation(self,op_id,result):
         with self.connect() as db:
             db.execute('UPDATE operations SET status=?,result=?,finished=? WHERE id=?',

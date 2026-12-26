@@ -1,5 +1,6 @@
 """A real Docker desktop per task. No host-directory mount or credentials."""
 import base64
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,20 @@ import zipfile
 from transport import Tunnel
 
 IMAGE=os.environ.get('WORKBENCH_IMAGE','agent-workbench-desktop:v2')
+
+class OutcomeUnknown(RuntimeError):
+    """The transport cannot confirm what a dispatched tool did."""
+
+
+# Older images lack command_tool.py. Keep the command's exit code separate
+# from docker exec's own failure, using the Python already needed for files.
+LEGACY_COMMAND="""import json, subprocess, sys
+command=json.load(sys.stdin)['command']
+p=subprocess.run(['timeout','--kill-after=2','35','sh','-lc',command],capture_output=True)
+print(json.dumps(dict(exit_code=p.returncode,stdout=p.stdout.decode(errors='replace')[-16000:],
+                      stderr=p.stderr.decode(errors='replace')[-8000:])))
+"""
+
 
 class Runtime:
     def __init__(self):
@@ -39,9 +54,17 @@ class Runtime:
         except Exception:
             return {'available':False,'image_ready':False,'backend':'WSL Docker' if self.command[0]=='wsl' else 'Docker'}
     def inspect(self,ident):
-        p=self.docker('inspect',self.name(ident),check=False,timeout=10)
-        if p.returncode:return None
-        return json.loads(p.stdout)[0]
+        name=self.name(ident)
+        p=self.docker('inspect',name,check=False,timeout=10)
+        if p.returncode:
+            # A daemon outage must not let review silently clear a pending operation.
+            listed=self.docker('ps','-aq','--filter',f'name=^/{name}$',check=False,timeout=10)
+            if not listed.returncode and not listed.stdout.strip():return None
+            raise RuntimeError('无法确认沙盒状态，请检查 Docker 连接后重试')
+        state=json.loads(p.stdout)[0]
+        if type(state['State']['Running']) is not bool:
+            raise RuntimeError('沙盒运行状态不完整')
+        return state
     def provision(self,ident):
         name=self.name(ident)
         state=self.inspect(ident)
@@ -75,9 +98,35 @@ class Runtime:
         state=self.inspect(ident)
         if state and state['State']['Running']:self.docker('stop','-t','3',self.name(ident),timeout=20)
         for tunnel in self.tunnels.pop(ident,{}).values():tunnel.close()
+    def _receipt(self,ident,program,arg,timeout):
+        name=self.name(ident)
+        data=json.dumps(arg,ensure_ascii=False).encode()
+        try:
+            p=self.docker('exec','-i',name,'python3',*program,input=data,check=False,timeout=timeout)
+            reply=json.loads(p.stdout)
+        except (OSError,subprocess.SubprocessError,RuntimeError,TypeError,ValueError):
+            raise OutcomeUnknown('未取得完整的工具回执，请核对沙盒状态') from None
+        if not isinstance(reply,dict):
+            raise OutcomeUnknown('工具回执格式不完整，请核对沙盒状态')
+        return p.returncode,reply
+
     def file(self,ident,op,path='.',content=None):
         arg={'op':op,'path':path}
         if content is not None:arg['content']=content
+        if op=='write':
+            if not isinstance(path,str) or not isinstance(content,str):
+                raise ValueError('文件路径和内容必须是字符串')
+            data=content.encode('utf8')
+            code,value=self._receipt(ident,['/opt/file_tool.py'],arg,45)
+            if (code==1 and value.get('ok') is False and value.get('write_started') is False
+                    and isinstance(value.get('error'),str)):
+                raise ValueError(value['error'])
+            result=value.get('result')
+            if (code or value.get('ok') is not True or not isinstance(result,dict)
+                    or not isinstance(result.get('path'),str) or type(result.get('bytes')) is not int
+                    or result['bytes']!=len(data) or result.get('sha256')!=hashlib.sha256(data).hexdigest()):
+                raise OutcomeUnknown('文件写入结果未确认，请核对目标文件')
+            return result
         p=self.docker('exec','-i',self.name(ident),'python3','/opt/file_tool.py',
                       input=json.dumps(arg,ensure_ascii=False).encode(),check=False)
         try:value=json.loads(p.stdout)
@@ -85,15 +134,14 @@ class Runtime:
         if not value['ok']:raise ValueError(value['error'])
         return value['result']
     def shell(self,ident,command):
+        if not isinstance(command,str):raise ValueError('命令必须是字符串')
         if len(command)>6000:raise ValueError('Command too long')
-        if ident in self.visual:
-            p=self.docker('exec','-i',self.name(ident),'python3','/opt/command_tool.py',
-                          input=json.dumps({'command':command}).encode(),check=False,timeout=42)
-            try:return json.loads(p.stdout)
-            except ValueError:raise RuntimeError('命令结果未完整返回；请核对沙盒状态') from None
-        p=self.docker('exec',self.name(ident),'timeout','--kill-after=2','35','sh','-lc',command,check=False,timeout=42)
-        return {'exit_code':p.returncode,'stdout':p.stdout.decode('utf8',errors='replace')[-16000:],
-                'stderr':self.decode_error(p.stderr)[-8000:]}
+        program=['/opt/command_tool.py'] if ident in self.visual else ['-c',LEGACY_COMMAND]
+        code,result=self._receipt(ident,program,{'command':command},42)
+        if (code or type(result.get('exit_code')) is not int
+                or not all(isinstance(result.get(k),str) for k in ('stdout','stderr'))):
+            raise OutcomeUnknown('命令结果未完整返回，请核对沙盒状态')
+        return result
     def upload(self,ident,item):
         # stdin carries bytes; names/content are never interpolated into shell code.
         from materials import normalize
