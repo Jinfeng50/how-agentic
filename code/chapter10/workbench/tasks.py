@@ -147,6 +147,7 @@ python _workbench/test_booking.py
         for item in source.infolist():
             if item.filename not in supplements:archive.writestr(item,source.read(item.filename))
         for name,text in supplements.items():
-            content=text.encode();archive.writestr(name,content)
+            content=text.encode()
+            archive.writestr(zipfile.ZipInfo(name),content,compress_type=zipfile.ZIP_DEFLATED)
             files.append({'path':name,'size':len(content),'sha256':hashlib.sha256(content).hexdigest()})
     return target.getvalue(),files

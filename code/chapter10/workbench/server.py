@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts)<3 or parts[0]!='task':return self.reply(404,{'error':'未找到作品'})
                 ident,filename=parts[1:];app.runtime.name(ident)
                 if any(p in {'..','.'} for p in filename.split('/')):raise ValueError('无效文件路径')
-                with zipfile.ZipFile(app.store.root/'artifacts'/(ident+'.zip')) as archive:data=archive.read(filename)
+                with zipfile.ZipFile(app.store.artifact_path(app.store.get(ident))) as archive:data=archive.read(filename)
                 ctype=mimetypes.guess_type(filename)[0] or 'application/octet-stream'
                 return self.reply(200,data,ctype,{'Content-Security-Policy':"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors http://127.0.0.1:"+str(app.port)+" http://localhost:"+str(app.port)})
             if path=='/api/state':
@@ -73,12 +73,12 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/api/tasks/'):
                 parts=path.split('/');ident=parts[3];app.runtime.name(ident);task=app.store.get(ident)
                 if len(parts)==5 and parts[4]=='download':
-                    data=(app.store.root/'artifacts'/(ident+'.zip')).read_bytes()
+                    data=app.store.artifact_path(task).read_bytes()
                     return self.reply(200,data,'application/zip',{'Content-Disposition':f'attachment; filename="workbench-{ident}.zip"'})
                 if len(parts)==5 and parts[4]=='file':
                     filename=parse_qs(urlsplit(self.path).query).get('path',[''])[0]
                     if filename not in {f['path'] for f in task['artifact'].get('files',[])}:raise KeyError('未找到文件')
-                    with zipfile.ZipFile(app.store.root/'artifacts'/(ident+'.zip')) as archive:
+                    with zipfile.ZipFile(app.store.artifact_path(task)) as archive:
                         if archive.getinfo(filename).file_size>200000:return self.reply(400,{'error':'文件较大，请下载后查看'})
                         data=archive.read(filename)
                     try:content=data.decode('utf8')

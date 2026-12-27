@@ -137,7 +137,10 @@ else:
                if '__pycache__' not in item['path'].split('/') and not item['path'].endswith(('.pyc','.pyo'))]
         buffer=io.BytesIO()
         with zipfile.ZipFile(buffer,'w',zipfile.ZIP_DEFLATED) as archive:
-            for item in files:archive.writestr(item['path'],base64.b64decode(item['data']))
+            # ZipInfo uses a fixed timestamp so a retry can reuse the same archive.
+            for item in files:
+                archive.writestr(zipfile.ZipInfo(item['path']),base64.b64decode(item['data']),
+                                 compress_type=zipfile.ZIP_DEFLATED)
         return buffer.getvalue(),[{k:v for k,v in item.items() if k!='data'} for item in files]
     def close(self):
         for ident in list(self.tunnels):

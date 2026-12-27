@@ -1,6 +1,8 @@
 """Bounded scheduler and task lifecycle; deliberately independent of the UI."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
+import tempfile
 from pathlib import Path
 import threading
 import time
@@ -69,9 +71,21 @@ class Controller:
     def snapshot(self,ident,check=None):
         data,files=self.runtime.export(ident)
         data,files=package_delivery(self.store.get(ident),data,files)
-        folder=self.store.root/'artifacts';folder.mkdir(exist_ok=True)
-        target=folder/(ident+'.zip');temp=target.with_suffix('.tmp');temp.write_bytes(data);temp.replace(target)
-        artifact={'files':files,'bytes':len(data),'saved_at':time.time(),'check':check}
+        artifact={'files':files,'bytes':len(data),'saved_at':time.time(),'check':check,
+                  'sha256':hashlib.sha256(data).hexdigest()}
+        target=self.store.artifact_path({'id':ident,'artifact':artifact})
+        target.parent.mkdir(exist_ok=True)
+        # Publish complete bytes first. SQLite alone selects the visible revision.
+        if target.exists():
+            if target.read_bytes()!=data:raise ValueError('已有归档与摘要不符')
+        else:
+            stream=tempfile.NamedTemporaryFile(dir=target.parent,delete=False)
+            temp=Path(stream.name)
+            try:
+                with stream:stream.write(data)
+                temp.replace(target)
+            finally:
+                temp.unlink(missing_ok=True)
         self.store.update(ident,artifact=artifact)
         return artifact
     def run(self,ident,model):

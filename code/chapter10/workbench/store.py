@@ -1,5 +1,6 @@
 """Durable task identities, checkpoints and an append-only operation journal."""
 import json
+import re
 from pathlib import Path
 import sqlite3
 import time
@@ -87,6 +88,18 @@ class Store:
     def tasks(self):
         with self.connect() as db: ids=[r[0] for r in db.execute('SELECT id FROM tasks ORDER BY created DESC')]
         return [self.get(i) for i in ids]
+    def artifact_path(self,task):
+        """Resolve the same task snapshot used for checks and the file list."""
+        ident,artifact=task['id'],task['artifact']
+        if not artifact:raise FileNotFoundError('No committed artifact')
+        if not re.fullmatch('[a-f0-9]{16}',ident):raise ValueError('Invalid task ID')
+        if 'sha256' in artifact:
+            digest=artifact['sha256']
+            if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):
+                raise ValueError('Invalid archive digest')
+            return self.root/'artifacts'/f'{ident}-{digest}.zip'
+        # Older workspaces and experiment 10-2 use the original name.
+        return self.root/'artifacts'/f'{ident}.zip'
     def update(self,ident,**fields):
         allowed={'status','stage','calls','tokens','unknown_usage','messages','error','artifact'}
         if not set(fields)<=allowed: raise ValueError('Invalid state update')

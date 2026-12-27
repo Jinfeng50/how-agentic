@@ -86,6 +86,7 @@ def outcomes(store):
             'incomplete_intervals':store.timeline(task['id'])['incomplete_intervals'],
             'calls':task['calls'],'tokens':task['tokens'],'unknown_usage':task['unknown_usage'],
             'budget':store.budget_state(task['id']),'error':task['error'],
+            'archive':store.artifact_path(task).name if task['artifact'] else None,
             'files':task['artifact'].get('files',[])})
     return rows
 
@@ -102,8 +103,8 @@ def report(folder,store,title,observations=None,samples=None,deadline=None):
     esc=lambda value:html.escape(str(value))
     body=''
     for r in rows:
-        path=store.root/'artifacts'/(r['id']+'.zip')
-        link=f'<a href="workspace/artifacts/{r["id"]}.zip">下载实际成果</a>' if path.exists() else '尚无可下载成果'
+        path=store.root/'artifacts'/r['archive'] if r['archive'] else None
+        link=f'<a href="workspace/artifacts/{path.name}">下载实际成果</a>' if path and path.is_file() else '尚无可下载成果'
         body+=f'<section><h2>{esc(r["title"])}</h2><p>{esc(r["status"])} · {"验收通过" if r["passed"] else "尚未合格交付"}　{link}</p>'
         body+='<table><tr><th>提交至合格交付</th><th>请求数</th><th>已知 token</th><th>未知用量请求</th></tr>'
         body+=f'<tr><td>{esc(r["delivery_seconds"] if r["delivery_seconds"] is not None else "未完成")} 秒</td><td>{r["calls"]}</td><td>{r["tokens"]}</td><td>{r["unknown_usage"]}</td></tr></table>'
